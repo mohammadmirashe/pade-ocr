@@ -1,0 +1,195 @@
+% !TeX program = pdflatex
+% Research manuscript: complete the ground-truth experiments before submission.
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,booktabs,array,csquotes}
+\usepackage[hidelinks]{hyperref}
+\usepackage[backend=biber,style=numeric,sorting=none]{biblatex}
+\addbibresource{references.bib}
+\renewcommand{\arraystretch}{1.2}
+
+\title{\textbf{Uncertainty-Aware Adaptive Extraction for Persian--English Industrial Documents: From Native PDF Text to OCR and Multimodal Parsing}}
+\author{Author Name\\Department of Artificial Intelligence, University Name\\\texttt{author@example.com}}
+\date{Research manuscript --- August 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Extracting text from Persian--English industrial documents is not merely a character-recognition problem. Reliability depends on embedded PDF text, two-dimensional layout, bidirectional writing, tables, technical symbols, and domain terminology. Conventional pipelines commonly apply a binary rule: accept embedded text whenever a page contains any text; otherwise, invoke optical character recognition (OCR). This rule fails when the embedded layer is incomplete or geometrically misordered. We propose Persian Adaptive Document Extraction (PADE), an uncertainty-aware, page-level framework that selects or conservatively fuses native PDF extraction, local neural OCR, and multimodal parsing under accuracy, computational-cost, and privacy constraints. PADE contributes a selective router with abstention; an explicit representation of Persian normalization, bidirectional consistency, reading order, and table structure; and a multidimensional evaluation protocol covering recognition, structure, calibration, selective risk, latency, and data exposure. A descriptive audit of an 87-page industrial document shows that two available pipelines return non-empty text for every page, yet no normalized page pair is identical. Character-trigram and word-bigram Dice disagreements are 0.2392 and 0.9729, respectively, whereas the existing heuristic assigns both outputs the same mean quality score of 93.9/100. These values quantify disagreement, not OCR accuracy, because no human transcription is available. The audit exposes a validation failure and motivates a reproducible ground-truth-based study. This manuscript distinguishes observed evidence from hypotheses and specifies the experiments required for defensible evaluation.
+
+\textbf{Keywords:} Persian OCR, document AI, uncertainty estimation, selective prediction, reading order, multimodal parsing.
+\end{abstract}
+
+\section{Introduction}
+
+Industrial document digitization supports enterprise search, knowledge retrieval, compliance, and evidence-grounded question answering. A technical document may combine Persian prose with Latin equipment identifiers, units, formulas, tables, and diagrams. Accurate character transcription is necessary but insufficient: swapping columns, reversing a mixed-direction phrase, or attaching a value to the wrong row may preserve most characters while changing operational meaning.
+
+Modern Tesseract provides line recognition using an LSTM architecture \cite{smith2007tesseract,tesseract2026}. Transformer recognizers such as TrOCR combine pretrained visual and textual Transformers \cite{li2023trocr}. At the document level, LayoutLMv3 represents text, image, and layout \cite{huang2022layoutlmv3}, while Donut maps document images directly to structured sequences \cite{kim2022donut}. Results from largely Latin-script benchmarks cannot be assumed to transfer to Persian industrial documents. Persian is cursive, glyph shape depends on position, Arabic and Persian code points may represent similar letters, the zero-width non-joiner carries morphological information, and right-to-left text interacts with left-to-right numbers and symbols \cite{unicode2025bidi,unicode2025normalization}.
+
+The audited prototype has two paths. The first accepts native PDF text whenever a page returns any non-empty string and invokes Tesseract only for textless pages. The second sends the document to a cloud parser. The first conflates availability with reliability; the second introduces cost, reproducibility, and confidentiality concerns. Neither path supplies calibrated evidence about when its output should be trusted.
+
+We ask: \emph{How can an extraction system select the most appropriate processing path for each Persian--English page while preserving document fidelity, calibrating uncertainty, and controlling computational and privacy costs?}
+
+The intended contributions are:
+\begin{enumerate}
+  \item a formulation of extraction as selective decision-making under quality, cost, and privacy constraints;
+  \item Persian-specific features for Unicode normalization, bidirectional consistency, reading order, and table preservation;
+  \item conservative multi-view fusion with abstention and human-review routing; and
+  \item an evaluation protocol separating textual accuracy, structural fidelity, calibration, operational cost, and privacy exposure.
+\end{enumerate}
+The paper does not claim that PADE currently outperforms existing systems. It reports a reproducible diagnostic audit and defines the hypotheses and experiments needed to evaluate the framework without inventing results.
+
+\section{Related Work}
+
+\subsection{Recognition and Document Transformers}
+
+OCR systems often decompose processing into text detection, line segmentation, and sequence recognition. Tesseract remains a practical local baseline \cite{tesseract2026}. TrOCR replaces handcrafted recognition components with a pretrained image Transformer encoder and text Transformer decoder \cite{li2023trocr}. Sequence transcription alone, however, does not preserve relations among headings, cells, captions, and footnotes.
+
+Document AI models address this limitation through multiple modalities. LayoutLMv3 jointly represents word tokens, image patches, and word--patch alignment \cite{huang2022layoutlmv3}. Donut instead maps a page image directly to a structured sequence, avoiding error propagation from an external OCR engine \cite{kim2022donut}. OCR-free processing does not eliminate error or hallucination; it changes where errors arise. For technical documents, the decisive property is whether output remains traceable to visual evidence.
+
+\subsection{Persian Resources and Script-Specific Challenges}
+
+IDPL-PFOD2 provides more than two million printed Persian text images across fonts, styles, and sizes \cite{asadi2023idpl}. Persian Pixel expands synthetic data to sentence, paragraph, and page levels with stochastic document degradation \cite{mahdi2026persianpixel}. Such resources are valuable for pretraining, but industrial documents add specialized vocabulary, mixed scripts, legacy PDF generation, and complex tables.
+
+Persian processing must separate visual form from logical Unicode representation. Equivalent strings may have different binary forms, motivating explicit normalization \cite{unicode2025normalization}. Bidirectional display is computed from logical-order text; thus, plausible rendering does not prove correct storage order \cite{unicode2025bidi}. This distinction matters when output feeds search, language models, or information extraction rather than merely being displayed.
+
+\subsection{Post-OCR Correction and Multiple Views}
+
+Language models can reconcile multiple OCR views and have improved over the best individual view in unsupervised settings \cite{gupta2021multiview}. Persian-specific work demonstrates Transformer-based correction of spaces and zero-width non-joiners \cite{ebrahimkhani2025perspacor}. Yet generative correction may replace corruption with fluent but unsupported content, especially under domain shift \cite{kanerva2025nofreelunch}. PADE distinguishes deterministic normalization, candidate-constrained correction, and unconstrained generation. Only the first two are allowed for critical numbers, formulas, identifiers, and safety instructions.
+
+\section{Problem Formulation}
+
+Let $D=\{x_i\}_{i=1}^{N}$ be a document and
+$\mathcal{M}=\{m_{\mathrm{native}},m_{\mathrm{ocr}},m_{\mathrm{vision}}\}$ the available methods. Applying method $m$ to page $x_i$ produces text $y_{im}$, spatial evidence $b_{im}$, confidence $p_{im}$, cost $c_{im}$, and exposure risk $v_{im}$. The router maximizes expected utility:
+\begin{equation}
+m_i^{*}=\arg\max_{m\in\mathcal{M}}\left[
+\mathbb{E}(Q_{im}\mid \phi(x_i),y_{im},b_{im})-\lambda_c c_{im}-\lambda_v v_{im}
+\right],
+\label{eq:utility}
+\end{equation}
+where $Q_{im}$ is latent quality and $\phi(x_i)$ represents page features. The weights express deployment policy. A privacy-sensitive installation can prohibit cloud processing by assigning it infinite exposure cost for classified pages.
+
+If maximum calibrated confidence is below $\tau$, or cross-method disagreement exceeds $\delta$, PADE abstains and routes the page to human review. It is therefore a selective predictor: it minimizes risk at stated coverage rather than silently answering every case.
+
+\section{Proposed PADE Framework}
+
+\subsection{Page Analysis and Candidate Generation}
+
+PADE measures embedded-text availability, text-box coverage, character count, replacement-character frequency, block overlap, image count, coordinate dispersion, script mixture, and probable table density. Native text is one candidate, not ground truth. A page with invisible glyphs, duplicate boxes, or corrupted reading order must not bypass OCR merely because its string is non-empty.
+
+Three views are available: (1) native PDF extraction, which is inexpensive and local; (2) local multilingual OCR; and (3) multimodal parsing, which may recover layout but can incur external cost and exposure. A cascade first evaluates native extraction, invokes OCR when confidence is insufficient, and reserves external parsing for difficult pages permitted by governance policy. Full execution remains useful during training because it provides disagreement features and counterfactual routing labels.
+
+\subsection{Normalization and Bidirectional Representation}
+
+PADE stores two normalized views alongside immutable source output. A \emph{preservation view} applies canonical normalization with minimal archival change. An \emph{analytic view} applies compatibility normalization, maps Arabic yeh and kaf variants to Persian forms, unifies digits, and collapses whitespace \cite{unicode2025normalization}. Offset maps link normalized spans to source characters.
+
+Display direction is not storage order. For each block, PADE records base direction, strong RTL/LTR sequences, numbers, punctuation, and script transitions under the Unicode Bidirectional Algorithm \cite{unicode2025bidi}. It constructs a probabilistic reading-order graph whose nodes are blocks and edges encode precedence inferred from geometry, language direction, columns, and table membership. Cycles or contradictions lower the order-consistency score.
+
+\subsection{Quality Estimation and Calibration}
+
+The quality representation is
+\begin{equation}
+z_{im}=[q_{\mathrm{glyph}},q_{\mathrm{lang}},q_{\mathrm{order}},q_{\mathrm{layout}},
+q_{\mathrm{table}},q_{\mathrm{agree}},p_{im}],
+\end{equation}
+covering glyph validity, domain-language compatibility, reading order, layout coverage, table integrity, multi-view agreement, and engine confidence. An estimator $\hat{Q}=f_{\theta}(z)$ is trained on human-annotated pages and calibrated on held-out data using temperature scaling or isotonic regression. Calibration is evaluated separately from ranking ability because a router may select the better candidate while remaining dangerously overconfident.
+
+A valid-character heuristic is insufficient. A string may contain only legal Persian letters while reversing phrase order or associating values with incorrect cells. The order, table, and agreement features explicitly target these failures.
+
+\subsection{Conservative Fusion}
+
+Candidates are aligned at block and token levels. Agreed spans are stabilized; disputed spans are resolved by minimum expected risk using the page image, boxes, confidence, and a domain lexicon. For critical fields, a language model may select only among candidates grounded in observed spans. Free generation is prohibited for numbers, formulas, equipment identifiers, units, and warnings.
+
+Every accepted span retains provenance: method, coordinates, raw candidate, normalized form, confidence, and correction rule. If evidence remains ambiguous, PADE preserves alternatives and abstains, trading some review effort for fewer undetectable semantic substitutions.
+
+\section{Experimental Protocol}
+
+\subsection{Corpus and Annotation}
+
+The main study should cover healthy digital PDFs, scans without text layers, and pages with defective or partial layers. Pages should also be stratified by density, Persian/Latin ratio, table presence, image quality, and layout complexity. Training, validation, and test sets must be separated at document level to prevent template leakage.
+
+Ground truth needs two linked layers: logical-order Unicode text and structural annotation containing blocks, reading order, table rows, columns, and spans. Two Persian-speaking annotators should independently transcribe each evaluation page, with third-party adjudication. Agreement should be reported separately for text, order, and tables. Guidelines must define Arabic/Persian variants, zero-width non-joiners, punctuation, headers, and ambiguous glyphs.
+
+\subsection{Baselines, Ablations, and Metrics}
+
+Baselines should include native extraction, Tesseract with \texttt{fas+eng}, a Transformer recognizer, a multimodal parser, and non-empty-text routing. PADE should be evaluated in cascaded and full-execution modes. Ablations should remove normalization, reading-order features, agreement, calibration, table features, and the cost/privacy terms from Equation~\ref{eq:utility}.
+
+For reference $r$ and hypothesis $h$,
+\begin{equation}
+\mathrm{CER}=\frac{S_c+D_c+I_c}{|r_c|}, \qquad
+\mathrm{WER}=\frac{S_w+D_w+I_w}{|r_w|}.
+\end{equation}
+Raw and normalized variants must both be reported. Structural evaluation should include reading-order inversion, table-structure similarity, label--value accuracy, and block coverage. Router evaluation requires ECE, Brier score, risk--coverage curves, area under the risk--coverage curve, and referral rate. Latency, memory, cost per page, and externally transmitted pages are first-class metrics.
+
+Confidence intervals should use cluster bootstrap at document level. Multiple paired methods can be compared with a Friedman test followed, where appropriate, by Wilcoxon tests with Holm correction. Effect sizes and absolute differences should accompany significance. Hyperparameters, stopping rules, the primary outcome, and any non-inferiority margin must be fixed before inspecting the locked test set.
+
+\section{Pilot Audit}
+
+The available document has 87 pages, all with non-empty native text. The native \texttt{output.txt} and cloud-parser \texttt{output.jsonl} were decoded as UTF-8 JSON Lines. Analytic normalization applied NFKC, unified Arabic/Persian kaf and yeh, unified digits, removed Markdown syntax, and collapsed whitespace.
+
+Neither output is ground truth, so CER and WER cannot be computed. Pairwise disagreement was measured using multiset S{\o}rensen--Dice distance over character trigrams and word bigrams:
+\begin{equation}
+d_{\mathrm{Dice}}(A,B)=1-\frac{2\sum_g\min(c_A(g),c_B(g))}
+{\sum_g c_A(g)+\sum_g c_B(g)}.
+\end{equation}
+
+\begin{table}[ht]
+\centering
+\caption{Descriptive statistics from the pilot audit.}
+\label{tab:pilot}
+\begin{tabular}{p{6.4cm}cc}
+\toprule
+Measure & Native extraction & Cloud parser \\
+\midrule
+Pages/records & 87 & 87 \\
+Empty pages & 0 & 0 \\
+Raw characters & 118,888 & 112,317 \\
+Characters after normalization & 110,090 & 109,459 \\
+Mean existing heuristic score & 93.9/100 & 93.9/100 \\
+\midrule
+Exactly equal normalized pages & \multicolumn{2}{c}{0 of 87} \\
+Character-trigram Dice disagreement & \multicolumn{2}{c}{0.239219} \\
+Word-bigram Dice disagreement & \multicolumn{2}{c}{0.972887} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+High word-bigram disagreement is consistent with qualitative evidence of reordered phrases and reconstructed tables, but cannot identify the superior method. The stronger finding is diagnostic: the existing heuristic assigns the same high score to outputs with markedly different sequence structure. Its assumption that legal characters imply high quality is inadequate. This audit motivates redesigned validation; it does not establish an accuracy gain. Table~\ref{tab:pilot} is reproduced by \texttt{analyze\_outputs.py}, which also records input hashes.
+
+\section{Pre-Registered Hypotheses}
+
+\begin{description}
+  \item[H1:] At matched coverage, PADE will have lower extraction risk than non-empty-text routing.
+  \item[H2:] Reading-order features will reduce structural error on mixed-direction and tabular pages without a meaningful CER increase.
+  \item[H3:] Candidate-constrained fusion will produce fewer factual errors in numbers and identifiers than free generative correction.
+  \item[H4:] The cascade will be non-inferior to always-on multimodal parsing within a prespecified quality margin while reducing latency, cost, and exposure.
+\end{description}
+H4 must use a margin selected before testing; failure to reject inferiority is not proof of equivalence.
+
+\section{Security, Ethics, and Reproducibility}
+
+Industrial documents may contain process parameters, equipment specifications, or safety procedures. Automatically transmitting every page conflicts with data minimization. PADE treats local processing as default, applies sensitivity policy before external routing, stores credentials outside source code, and logs destination, service version, document hash, and authorization basis. Generative output should not enter an evidence store unless linked to page coordinates and visual evidence.
+
+Reproducibility requires code revision, model and language-pack versions, rendering resolution, segmentation mode, random seed, input hashes, normalization configuration, Unicode version, and service parameters. Cloud updates create additional risk; immutable responses and request metadata should be retained where permitted. The source PDF and transcription must not be released without owner authorization. The exposed API credential found during the software audit must be revoked before further cloud experiments and replaced through an environment variable or secret manager.
+
+\section{Limitations}
+
+The pilot covers one document and two outputs. It lacks human transcription, block coordinates, table labels, and a recorded cloud-model version; it supports neither accuracy claims nor population generalization. Dice disagreement detects divergence but does not replace reference-based edit distance or reading-order evaluation. The proposed estimator, router, and fusion procedure have not yet been implemented or trained, so their value remains hypothetical.
+
+Synthetic datasets may underrepresent legacy PDF corruption, rare terminology, and organization-specific templates. Annotation can introduce bias if annotators silently correct rather than transcribe. These threats require explicit guidelines and adjudication. Finally, latency, confidentiality, and review effort differ across deployments; no single utility weighting will serve all organizations.
+
+\section{Conclusion}
+
+For Persian--English documents, extractable text is not necessarily trustworthy text. The prototype produced two complete-looking outputs with the same high heuristic score despite substantial sequence disagreement. PADE reframes extraction through page-level routing, calibrated uncertainty, bidirectional and layout representations, conservative fusion, and abstention. Its contribution can be established only through human reference data, predeclared hypotheses, document-level separation, and joint evaluation of recognition, structure, calibration, cost, and privacy. The next scientific step is to construct a defensible annotation set and execute the controlled protocol specified here.
+
+\section*{Data and Code Availability}
+The audit script and descriptive results accompany this manuscript. The industrial source document is not proposed for public release because publication permission has not been established. A final paper must state its license, restrictions, and controlled-verification procedure.
+
+\section*{Author Contributions and Tool-Use Disclosure}
+Before submission, authors must specify contributions, verify every empirical and bibliographic claim, and disclose language or coding tools according to university and publisher policies. Human authors retain responsibility for scientific accuracy, data authorization, confidentiality, and the submitted text.
+
+\printbibliography[title={References}]
+\end{document}

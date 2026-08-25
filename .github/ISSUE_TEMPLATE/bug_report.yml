@@ -1,0 +1,40 @@
+name: Bug report
+description: Report a reproducible extraction or packaging problem.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Do not attach confidential documents or credentials. Use a minimal sanitized sample.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduction steps
+      placeholder: Include the command, engine, and a sanitized input description.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PADE version
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: OS, Python, Tesseract, language packs, and dependency versions.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs
+      render: shell
+

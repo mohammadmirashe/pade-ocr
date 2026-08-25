@@ -1,0 +1,41 @@
+{
+  "native_extraction": {
+    "path": "output.txt",
+    "sha256": "e861fd5caea311adf689703560b689600796340ac189f4875725f64f2d8ca6fc",
+    "records": 87,
+    "raw_characters": 118888,
+    "normalized_characters": 110090,
+    "empty_records": 0,
+    "schema": [
+      "method",
+      "page",
+      "source",
+      "text"
+    ],
+    "methods": {
+      "direct_text": 87
+    }
+  },
+  "cloud_parser": {
+    "path": "output.jsonl",
+    "sha256": "64afbe31a4923eb86596443caa8533397f47153969325ce06c8047bdb9155f44",
+    "records": 87,
+    "raw_characters": 112317,
+    "normalized_characters": 109459,
+    "empty_records": 0,
+    "schema": [
+      "page",
+      "text"
+    ],
+    "methods": {
+      "unspecified": 87
+    }
+  },
+  "comparison": {
+    "paired_pages": 87,
+    "exactly_equal_normalized_pages": 0,
+    "character_trigram_dice_disagreement": 0.239219,
+    "word_bigram_dice_disagreement": 0.972887,
+    "interpretation": "Pairwise multiset disagreement only; human ground truth is required for CER/WER."
+  }
+}
